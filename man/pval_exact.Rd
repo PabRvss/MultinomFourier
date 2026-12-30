@@ -84,8 +84,10 @@ An object of class \code{"multinomfourier"}: a list with components
 }
 The components that describe the Fourier series are also present, so that
 results of both methods have the same structure, but are always \code{NA}:
-\code{Poissonized}, \code{gamma}, \code{time_gamma}, \code{W}, \code{n_terms}, \code{Q}, \code{D_Q},
-\code{err_rel_ext}, \code{err_rel_est}, \code{n_eff} and \code{nu_max_ratio}.
+\code{Poissonized}, \code{gamma}, \code{time_gamma}, \code{W}, \code{n_terms},
+\code{Q}, \code{D_Q}, \code{c_Q}, \code{alpha_bar_Q}, \code{err_rel_ext},
+\code{err_rel_est}, \code{n_eff} and \code{nu_max_ratio} (while
+\code{at_minimum} and \code{gamma_at_bound} are always \code{FALSE}).
 }
 \description{
 Computes the exact \pvalue{} \eqn{P\{T(Y) \ge T(x)\}}{P{T(Y) >= T(x)}},

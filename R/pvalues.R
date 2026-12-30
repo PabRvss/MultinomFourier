@@ -415,7 +415,8 @@ resolve_n_threads <- function(n_threads) {
 #'   \item{c_Q}{\eqn{c(Q)}{c(Q)}: Chernoff bound on the probability that the
 #'     total count of the Poissonized sample lies at distance \eqn{2Q}{2Q} or
 #'     more from \eqn{N}{N}, relative to the \eqn{m = 0}{m = 0} term at \eqn{2Q}{2Q}.
-#'     \code{NA} when no aliasing is possible or the series was not run.}
+#'     It is \code{0} when no aliasing is possible, and \code{NA} with
+#'     \code{exact_terms = TRUE} or when the series was not run.}
 #'   \item{alpha_bar_Q}{Upper bound
 #'     \eqn{\bar\alpha(Q) = (D(Q) + c(Q))/(1 - c(Q))}{alpha_bar(Q) = (D(Q) + c(Q))/(1 - c(Q))}
 #'     on \eqn{\alpha(Q)}{alpha(Q)}, and therefore on the aliasing error of every
@@ -581,8 +582,10 @@ pval_fourier <- function(x,
 #' }
 #' The components that describe the Fourier series are also present, so that
 #' results of both methods have the same structure, but are always \code{NA}:
-#' \code{Poissonized}, \code{gamma}, \code{time_gamma}, \code{W}, \code{n_terms}, \code{Q}, \code{D_Q},
-#' \code{err_rel_ext}, \code{err_rel_est}, \code{n_eff} and \code{nu_max_ratio}.
+#' \code{Poissonized}, \code{gamma}, \code{time_gamma}, \code{W}, \code{n_terms},
+#' \code{Q}, \code{D_Q}, \code{c_Q}, \code{alpha_bar_Q}, \code{err_rel_ext},
+#' \code{err_rel_est}, \code{n_eff} and \code{nu_max_ratio} (while
+#' \code{at_minimum} and \code{gamma_at_bound} are always \code{FALSE}).
 #'
 #' @seealso \code{\link{pval_fourier}}, \code{\link{pval_flexible}}.
 #'

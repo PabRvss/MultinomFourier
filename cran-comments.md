@@ -1,16 +1,16 @@
 ## Release summary
-This is an update of MultinomFourier to version 1.1.0.
+This is an update of MultinomFourier to version 1.2.0.
 
 Key updates in this version:
-* Implemented log-scale series assembly via signed log-sum-exp, avoiding underflow of Fourier terms and ensuring finite, accurate log p-values even when p-values underflow double precision (< 5e-324).
-* Added status code 5 ("First term of the series underflowed; no p-value").
-* Added boundary atom correction accounting for the multiplicity of permutations of x tied with equal null probabilities (`log_ties`).
-* Set `extrapolate = 3` (deep median extrapolation) as default.
+* Added an upper bound on the Poissonized aliasing error (`c_Q` via Chernoff bound and `alpha_bar_Q = (D_Q + c_Q) / (1 - c_Q)`), updating the doubling rule for `Q` to stop on `alpha_bar_Q <= 1e-10` (or the rounding floor of `D_Q`).
+* Handled observations attaining the minimum of the statistic (`at_minimum = TRUE`), where no finite `gamma*` exists, returning the exact boundary atom `P(T = T(x))` with `n_terms = 0`.
+* Added `gamma_at_bound` to flag when the saddlepoint search terminates at an endpoint of its bracket.
+* Avoided up-front `NaN` initialization of the deep extrapolation history (`deep_arr`), so `max_terms` no longer inflates runtime when convergence happens earlier.
+* Fixed `pval_exact()` for `K = 1` so the single composition is counted once.
 
 ## Test environments
 * local: Windows 11 x86_64, R 4.5.1, Rtools45
-* local: Ubuntu 26.04 LTS x86_64 (WSL2), R 4.5.2, GCC 15.2.0
-* local: macOS aarch64 (Apple Silicon M4), R 4.2.0, Apple Clang
+* local: macOS aarch64 (Apple Silicon M4), R 4.4.2, Apple Clang
 * R-hub v2 (GitHub Actions):
   - linux (R-devel, Ubuntu container)
   - clang-asan (Linux R-devel, AddressSanitizer)

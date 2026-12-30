@@ -160,7 +160,8 @@ An object of class \code{"multinomfourier"}: a list with components
   \item{c_Q}{\eqn{c(Q)}{c(Q)}: Chernoff bound on the probability that the
     total count of the Poissonized sample lies at distance \eqn{2Q}{2Q} or
     more from \eqn{N}{N}, relative to the \eqn{m = 0}{m = 0} term at \eqn{2Q}{2Q}.
-    \code{NA} when no aliasing is possible or the series was not run.}
+    It is \code{0} when no aliasing is possible, and \code{NA} with
+    \code{exact_terms = TRUE} or when the series was not run.}
   \item{alpha_bar_Q}{Upper bound
     \eqn{\bar\alpha(Q) = (D(Q) + c(Q))/(1 - c(Q))}{alpha_bar(Q) = (D(Q) + c(Q))/(1 - c(Q))}
     on \eqn{\alpha(Q)}{alpha(Q)}, and therefore on the aliasing error of every
