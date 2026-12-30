@@ -90,8 +90,8 @@ static const char* get_opt_str(SEXP list, const char* name, const char* def_val)
 }
 
 static SEXP pack_result(const multinomial_result* mult_res) {
-    SEXP res   = PROTECT(Rf_allocVector(VECSXP, 17));
-    SEXP names = PROTECT(Rf_allocVector(STRSXP, 17));
+    SEXP res   = PROTECT(Rf_allocVector(VECSXP, 21));
+    SEXP names = PROTECT(Rf_allocVector(STRSXP, 21));
 
     if (isnan(mult_res->pval) || mult_res->pval < 5e-324) {
         SET_VECTOR_ELT(res, 0, Rf_ScalarReal(NA_REAL));
@@ -163,6 +163,18 @@ static SEXP pack_result(const multinomial_result* mult_res) {
         SET_VECTOR_ELT(res, 16, Rf_ScalarReal(mult_res->S0));
     }
     SET_STRING_ELT(names, 16, Rf_mkChar("stat_value"));
+
+    SET_VECTOR_ELT(res, 17, Rf_ScalarReal(isnan(mult_res->c_Q) ? NA_REAL : (double)mult_res->c_Q));
+    SET_STRING_ELT(names, 17, Rf_mkChar("c_Q"));
+
+    SET_VECTOR_ELT(res, 18, Rf_ScalarReal(isnan(mult_res->alpha_bar_Q) ? NA_REAL : (double)mult_res->alpha_bar_Q));
+    SET_STRING_ELT(names, 18, Rf_mkChar("alpha_bar_Q"));
+
+    SET_VECTOR_ELT(res, 19, Rf_ScalarInteger((int)mult_res->at_minimum));
+    SET_STRING_ELT(names, 19, Rf_mkChar("at_minimum"));
+
+    SET_VECTOR_ELT(res, 20, Rf_ScalarInteger((int)mult_res->gamma_at_bound));
+    SET_STRING_ELT(names, 20, Rf_mkChar("gamma_at_bound"));
 
     Rf_setAttrib(res, R_NamesSymbol, names);
     UNPROTECT(2);
@@ -249,6 +261,8 @@ SEXP c_run_multfourier(SEXP r_x, SEXP r_p, SEXP r_opts) {
     mult_res.status = 0;
     mult_res.Q = -1;
     mult_res.DQ_relative = NA_REAL;
+    mult_res.c_Q = NA_REAL;
+    mult_res.alpha_bar_Q = NA_REAL;
 
     multinomial* mult = get_mult(N, K, probs, &options);
     fill_mult1(mult, &mult_res, x0, &options);

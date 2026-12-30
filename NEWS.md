@@ -1,3 +1,19 @@
+# MultinomFourier 1.2.0
+
+## New features
+
+* **Upper bound on the aliasing:** the Poissonized Fourier method now returns `c_Q` (Chernoff bound on the total-count tails beyond `2Q`) and `alpha_bar_Q = (D_Q + c_Q)/(1 - c_Q)`, an upper bound on the relative aliasing `alpha(Q)` that is valid for every statistic (in exact arithmetic), next to the lower bound `D_Q`. The doubling of `Q` now stops when `alpha_bar_Q` is below `1e-10` (or `D_Q` reaches its rounding floor), instead of when `D_Q` is. If the cap on `Q` is hit first, the reported values are those of `Q/2`.
+
+* **Atom at the minimum of the statistic:** when the observation attains the minimum of the statistic there is no finite `gamma*`; `pval_fourier()` now returns the exact atom `P(T = T(x))` (summing the tied vertices), with `n_terms = 0`, and sets `at_minimum = TRUE`.
+
+* **`gamma_at_bound`:** `TRUE` when the search for `gamma` stopped at an end of its bracket.
+
+## Bug fixes
+
+* **`max_terms` no longer affects the run time:** the history of the deep extrapolation table was filled with `NaN` over `max_terms` entries up front; it is now initialized as the series advances.
+
+* **Exact with `K = 1`:** the single composition is counted once (before, the check was `r <= 0` for any count).
+
 # MultinomFourier 1.1.0
 
 ## New features

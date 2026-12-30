@@ -361,6 +361,8 @@ static int deep_cmp(const void* a, const void* b) {
 }
 
 static void series(multinomial* mult, multinomial_result* mult_res, options_t* options) {
+    if (mult_res->at_minimum) return;  // fill_mult2 already has the exact p-value
+
     const int_t verbose = options->verbose;
     const int_t threads = options->threads;
     const int_t vecs_per_thread = options->vecs_per_thread;
@@ -389,14 +391,13 @@ static void series(multinomial* mult, multinomial_result* mult_res, options_t* o
     phase_tables(mult, stride_n, lane, step_z);
 
     void* plan = NULL;
-    if (!options->poisson) {
-        mult_res->Q = -1;
-        mult_res->DQ_relative = NAN;
-    }
     if (options->poisson) {
         plan = build_poisson_plan(mult, verbose);  // never builds the merge-factor plan it replaces
-        mult_res->Q = ((poisson_plan_t*)plan)->Q;
-        mult_res->DQ_relative = ((poisson_plan_t*)plan)->alias_rel;
+        const poisson_plan_t* pplan = plan;
+        mult_res->Q = pplan->Q;
+        mult_res->DQ_relative = pplan->alias_rel;
+        mult_res->c_Q = pplan->c_Q;
+        mult_res->alpha_bar_Q = pplan->alpha_bar;
     }
     else if (options->use_fft_precompute) {
         switch (options->fft_precision) {
@@ -450,10 +451,8 @@ static void series(multinomial* mult, multinomial_result* mult_res, options_t* o
     // extrapolate >= 3: history of the deep table, to take its median at the end.
     double* deep_arr = NULL;
     double deep_med = NAN;
-    if (options->extrapolate >= 3) {
-        deep_arr = malloc(max_chunks*step*sizeof(double));
-        for (int_t q=0; q<max_chunks*step; q++) deep_arr[q] = NAN;
-    }
+    int_t deep_end = 0;  // only deep_arr[0 .. deep_end-1] is initialized
+    if (options->extrapolate >= 3) deep_arr = malloc(max_chunks*step*sizeof(double));
     if (options->extrapolate >= 2) {
         smooth_arr = malloc(max_chunks*step*sizeof(double));
         dqmax = malloc(max_chunks*step*sizeof(int_t));
@@ -503,6 +502,8 @@ static void series(multinomial* mult, multinomial_result* mult_res, options_t* o
         }
 
         for (iter=n_min*STRIDE; (iter<n_max*STRIDE) && (iter<options->max_iter); iter++) {
+            if (deep_arr) { deep_arr[iter] = NAN; deep_end = iter + 1; }
+
             const mf_quad_t delta_re = crealq(res_arr[iter]);
             const mf_quad_t y = delta_re - c;
             const mf_quad_t t = f + y;
@@ -620,7 +621,7 @@ static void series(multinomial* mult, multinomial_result* mult_res, options_t* o
         if (w > iter+1) w = iter+1;
         double* tmp = malloc(w*sizeof(double));
         int_t m = 0;
-        for (int_t q=iter-w+1; q<=iter; q++) if (isfinite(deep_arr[q])) tmp[m++] = deep_arr[q];
+        for (int_t q=iter-w+1; q<=iter && q<deep_end; q++) if (isfinite(deep_arr[q])) tmp[m++] = deep_arr[q];
         if (m > 0) {
             qsort(tmp, m, sizeof(double), deep_cmp);
             deep_med = (tmp[(m-1)/2] + tmp[m/2])/2;

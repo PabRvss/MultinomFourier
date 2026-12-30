@@ -141,8 +141,9 @@ An object of class \code{"multinomfourier"}: a list with components
   \item{Q}{Number of equispaced points on the saddlepoint circle used to
     extract the multinomial coefficient in each term of the series (a
     \eqn{Q}{Q}-point trapezoid rule for Cauchy's integral). It is chosen
-    automatically, by doubling from a power of two until the aliasing
-    diagnostic \code{D_Q} falls below \eqn{10^{-10}}{1e-10}. \code{NA} with
+    automatically, by doubling from a power of two until the upper bound
+    \code{alpha_bar_Q} on the aliasing falls below \eqn{10^{-10}}{1e-10} (or
+    \code{D_Q} reaches its rounding floor). \code{NA} with
     \code{exact_terms = TRUE}.}
   \item{D_Q}{Aliasing diagnostic \eqn{D(Q)}{D(Q)}. \eqn{D(Q)}{D(Q)} is a
     computable lower bound on \eqn{\alpha(Q)}{alpha(Q)}, which provides a
@@ -151,15 +152,30 @@ An object of class \code{"multinomfourier"}: a list with components
     approximates \eqn{\alpha(Q)}{alpha(Q)} to first order. For the
     log-likelihood-ratio statistic (\code{"llr"}), \eqn{D(Q)}{D(Q)} remains
     a lower bound on \eqn{\alpha(Q)}{alpha(Q)}, but no guarantee of closeness
-    is available. Stopping the doubling of \eqn{Q} when \eqn{D(Q)}{D(Q)} falls
-    below a threshold does not by itself guarantee that the aliasing error is
-    strictly below that threshold. \code{D_Q} measures an error separate from
+    is available. \code{D_Q} measures an error separate from
     the truncation of the series (reported by \code{err_rel_ext} and
     \code{err_rel_est}). It is \code{0} when \code{Q} is large enough for the
     Cauchy formula to be exact (no aliasing possible), and \code{NA} with
     \code{exact_terms = TRUE}.}
+  \item{c_Q}{\eqn{c(Q)}{c(Q)}: Chernoff bound on the probability that the
+    total count of the Poissonized sample lies at distance \eqn{2Q}{2Q} or
+    more from \eqn{N}{N}, relative to the \eqn{m = 0}{m = 0} term at \eqn{2Q}{2Q}.
+    \code{NA} when no aliasing is possible or the series was not run.}
+  \item{alpha_bar_Q}{Upper bound
+    \eqn{\bar\alpha(Q) = (D(Q) + c(Q))/(1 - c(Q))}{alpha_bar(Q) = (D(Q) + c(Q))/(1 - c(Q))}
+    on \eqn{\alpha(Q)}{alpha(Q)}, and therefore on the aliasing error of every
+    term of the series, for every statistic (in exact arithmetic). \code{D_Q}
+    and \code{alpha_bar_Q} bracket \eqn{\alpha(Q)}{alpha(Q)}. If the doubling
+    of \eqn{Q} is stopped at its cap before the target is met, the values
+    reported are those of the last \eqn{Q} tried (half the one used).}
+  \item{at_minimum}{\code{TRUE} if the observation attains the minimum of the
+    statistic. Then \eqn{\gamma^*}{gamma*} does not exist and the p-value is
+    the probability of the atom \eqn{P(T = T(x))}{P(T = T(x))}, returned with
+    \code{n_terms = 0}.}
+  \item{gamma_at_bound}{\code{TRUE} if the search for \eqn{\gamma}{gamma}
+    stopped at an end of its bracket, so the saddlepoint is not interior.}
 }
-The last six components are diagnostics of the series. The four about
+The last ten components are diagnostics of the series. The four about
 truncation (\code{err_rel_ext}, \code{err_rel_est}, \code{n_eff} and
 \code{nu_max_ratio}) are heuristics, not error bounds. The names \code{Gamma} and \code{Time_gamma} used by earlier
 versions still work, with a deprecation warning.
