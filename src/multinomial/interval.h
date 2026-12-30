@@ -165,6 +165,8 @@ static void fill_interval_fast(multinomial* mult, const options_t* options) {
     const real_t s_min = interval_min_fast(mult);
     const real_t s_max = real_isnan(options->lambda) ? interval_max_pmf(mult) : -(real_t)mult->r0;
 
+    mult->s_min = s_min;
+
     const real_t W_max = MAX(s_max, -s_min);
     const real_t W_eff = W_max/options->undersampling;
 

@@ -482,7 +482,8 @@ static void* exhaustive_bounds_thread(void* args_void) {
             const real_t r = args->r_start + ctx->reward[n0];
 
             if (K == 1) {
-                if (r <= 0) p_acc += EXP(MAX_EXP + args->logp_acc0 + ctx->log_prob[n0]);
+                // the only composition is n0 = N
+                if (n0 == N && r <= 0) p_acc += EXP(MAX_EXP + args->logp_acc0 + ctx->log_prob[n0]);
                 continue;
             }
 

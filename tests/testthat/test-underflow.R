@@ -42,7 +42,9 @@ test_that("Fourier method underflow (< 5e-324) returns NA for pval and a finite 
   expect_true(is.na(fit_tiny_fo$pval))
   expect_true(!is.na(fit_tiny_fo$log_pval))
   expect_true(is.finite(fit_tiny_fo$log_pval))
-  expect_gt(fit_tiny_fo$n_terms, 1)
+  # The observation attains the minimum of the statistic: the atom is returned exactly.
+  expect_true(fit_tiny_fo$at_minimum)
+  expect_equal(fit_tiny_fo$n_terms, 0L)
 
   expected_log_pval <- -999 * log(4)
   expect_equal(fit_tiny_fo$log_pval, expected_log_pval, tolerance = 1e-3)

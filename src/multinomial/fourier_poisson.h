@@ -32,25 +32,19 @@
 // coefficients at total counts N +- Q, N +- 2Q, ... leak in. Choosing nu as the saddlepoint -- the
 // same Poissonisation tilt the gamma search solves for, with sum_k E_k[i] = N -- centres the
 // tilted total-count distribution on N, where those far coefficients are suppressed like its tails.
-// In practice Q of 7 to 10 standard deviations of that distribution is enough. Two facts make the
-// choice certified rather than heuristic:
+// In practice Q of 7 to 10 standard deviations of that distribution is enough. How Q is chosen:
 //
-//   1. At frequency zero every coefficient is positive, and at any other frequency each coefficient
-//      is bounded in modulus by its frequency-zero counterpart. So the aliasing at m = 0 bounds it,
-//      on the absolute scale of the m = 0 term, for EVERY term of the series. (Measured: the bound
-//      is attained to two or three significant digits -- the worst term is the first one.)
-//   2. That m = 0 aliasing can be measured. S(0) at Q minus S(0) at 2Q is exactly alpha(Q) -
-//      alpha(2Q), where alpha is the relative aliasing; and alpha(2Q) <= alpha(Q)^2 whenever the
-//      tilted total-count law is log-concave (proved for the PMF statistic with gamma <= 1 in
-//      latex/poisson.tex; for LLR the certificate is confirmed by measurement instead), so the
-//      difference IS alpha(Q) to first order. build_poisson_plan starts low, at POISSON_SIGMAS standard deviations, and doubles Q
-//      until the difference is below POISSON_ALIAS_TOL, or until Q exceeds max(N, (K-1)*N), past
-//      which no alias exists at all and the formula is exact. Starting low matters because Q moves
-//      in factors of two and the certificate can only ever raise it.
+//   1. Every coefficient is bounded in modulus by its frequency-zero counterpart, so the relative
+//      aliasing alpha(Q) at m = 0 bounds that of EVERY term, on the scale of the m = 0 term.
+//   2. With tau(Q) = S(0) at Q, D(Q) = (tau(Q) - tau(2Q))/tau(2Q) is a LOWER bound on alpha(Q).
+//   3. With Theta(t) >= P(|Y - N| >= t) the Chernoff bound on the total count Y, and
+//      c(Q) = Theta(2Q)/tau(2Q) < 1, alpha_bar(Q) = (D(Q) + c(Q))/(1 - c(Q)) is an UPPER bound.
+//
+// build_poisson_plan starts at POISSON_SIGMAS standard deviations and doubles Q until alpha_bar(Q)
+// is below POISSON_ALIAS_TOL, D(Q) reaches its rounding floor, or no alias exists (Q > (K-1)*N).
 //
 // The tolerance is on the terms, which is conservative for p: aliasing is concentrated in the
-// lowest frequencies and largely cancels in the sum, and its measured effect on the partial sums
-// is two to six orders of magnitude below the certificate.
+// lowest frequencies and largely cancels in the sum.
 //
 // Precision layout mirrors the precompute evaluator: everything that does not depend on the
 // frequency -- the per-category scale, the normalised weights (each category sums to one), the
@@ -61,7 +55,7 @@
 #define POISSON_Q_MIN     16
 #define POISSON_Q_MAX     (1LL << 20)
 #define POISSON_SIGMAS    4.0     // starting Q, in standard deviations of the total count
-#define POISSON_ALIAS_TOL 1e-10   // accepted m = 0 aliasing, relative; term rounding floor is ~1e-12
+#define POISSON_ALIAS_TOL 1e-10   // accepted alpha_bar(Q); term rounding floor is ~1e-12
 
 typedef struct {
     int_t N;
@@ -69,7 +63,9 @@ typedef struct {
     int_t Q;                    // points on the circle, a power of two
     real_t nu;                  // radius rho = exp(nu)
     real_t var;                 // variance of the tilted total count
-    double alias_rel;           // measured m = 0 aliasing at the chosen Q (0: no alias possible, exact)
+    double alias_rel;           // D(Q) at the chosen Q (0: no alias possible, exact)
+    double c_Q;                 // c(Q) at the chosen Q
+    double alpha_bar;           // alpha_bar(Q) at the chosen Q
     double* restrict weight;    // K*(N+1): exp(log_prob + nu*i - scale_k), summing to one per k
     int_t* restrict dest;       // N+1: bit-reversed bin of count i, so the FFT needs no permutation
     double* restrict root_re;   // Q/2: exp(-2 pi i j/Q)
@@ -79,22 +75,18 @@ typedef struct {
     mf_quad_t resN_rel;            // exp(lgac[N] + sum_k scale_k - nu*N - log_scale)
 } poisson_plan_t;
 
-// The saddlepoint radius. After fill_cells log_prob already carries the gamma tilt, so gamma_moments
-// with gamma = 0 sees exactly the Poissonised weights exp(log_prob + nu*i). Warm-started from
-// mult->l_rate, which is this same quantity whenever the gamma search supplied it; re-solved here
-// so the evaluator does not depend on which search or gamma_precision produced the cells.
-static real_t poisson_tilt(const multinomial* restrict mult, gamma_moments_t* restrict g_out) {
+// Safeguarded Newton for the tilt nu in [lo, hi] whose mean total count is target.
+static real_t poisson_solve(
+        const multinomial* restrict mult, const real_t target,
+        real_t nu, real_t lo, real_t hi, gamma_moments_t* restrict g_out
+) {
     const cell_t* restrict global = mult->matrix;
     const int_t N = mult->N;
     const int_t K = mult->K;
-
-    real_t nu = mult->l_rate;
-    real_t lo = -GAMMA_NU_BOUND;
-    real_t hi = GAMMA_NU_BOUND;
     gamma_moments_t g = gamma_moments(global, N, K, 0.0, nu);
 
     for (int_t it=0; it<GAMMA_NEWTON_ITERS; it++) {
-        const real_t f = g.m_i - (real_t)N;
+        const real_t f = g.m_i - target;
         if (ABS(f) <= 1e-11*((real_t)N + 1.0)) break;
 
         if (f > 0) hi = nu; else lo = nu;
@@ -109,6 +101,33 @@ static real_t poisson_tilt(const multinomial* restrict mult, gamma_moments_t* re
 
     *g_out = g;
     return nu;
+}
+
+// The saddlepoint radius. After fill_cells log_prob already carries the gamma tilt, so gamma_moments
+// with gamma = 0 sees exactly the Poissonised weights exp(log_prob + nu*i). Warm-started from
+// mult->l_rate, which is this same quantity whenever the gamma search supplied it; re-solved here
+// so the evaluator does not depend on which search or gamma_precision produced the cells.
+static real_t poisson_tilt(const multinomial* restrict mult, gamma_moments_t* restrict g_out) {
+    return poisson_solve(mult, (real_t)mult->N, mult->l_rate, -GAMMA_NU_BOUND, GAMMA_NU_BOUND, g_out);
+}
+
+// log Theta(t): Chernoff bound on P(|Y - N| >= t) for the total count Y tilted by nu, where log_z is
+// the log normalizer at nu. Any tilt gives a valid bound, so an inexact Newton only loosens it.
+static real_t poisson_log_theta(const multinomial* restrict mult, const real_t nu, const real_t log_z, const int_t t) {
+    const int_t N = mult->N;
+    real_t res = -INFINITY;
+    for (int upper=0; upper<2; upper++) {
+        const int_t target = upper ? N + t : N - t;
+        if (target < 0 || target > mult->K*N) continue;  // empty tail
+
+        gamma_moments_t g;
+        const real_t nu_t = poisson_solve(mult, (real_t)target, nu, upper ? nu : -GAMMA_NU_BOUND,
+                                          upper ? GAMMA_NU_BOUND : nu, &g);
+        const real_t tail = MIN(g.log_z - log_z - (nu_t - nu)*(real_t)target, 0);
+        const real_t hi = MAX(res, tail);
+        res = hi + LOG1P(EXP(MIN(res, tail) - hi));
+    }
+    return res;
 }
 
 static inline int_t poisson_log2(const int_t Q) {
@@ -127,7 +146,7 @@ static void poisson_bitrev(int_t* restrict rev, const int_t Q) {
 }
 
 // S(0) at a given Q, in plain double complex: the tilted total-count distribution folded mod Q and
-// read at N. Used only to certify Q, so it favours independence from the vectorised path over speed.
+// read at N. Used only to choose Q, so it favours independence from the vectorised path over speed.
 static double complex poisson_s0(const double* restrict weight, const int_t N, const int_t K, const int_t Q) {
     int_t* restrict rev = malloc((size_t)Q*sizeof(int_t));
     double complex* restrict b = malloc((size_t)Q*sizeof(double complex));
@@ -213,33 +232,38 @@ static poisson_plan_t* build_poisson_plan(const multinomial* restrict mult, cons
     int_t Q = POISSON_Q_MIN;
     while ((real_t)Q < POISSON_SIGMAS*sqrt(plan->var) && Q < Q_cap) Q <<= 1;
 
-    double alias = 0;
-    int certified = 1;
+    double alias = 0, c_Q = 0, alpha_bar = 0;
+    int bounded = 1;
     if (Q < Q_exact) {
-        certified = 0;
+        alias = c_Q = alpha_bar = INFINITY;
+        bounded = 0;
         double complex s_Q = poisson_s0(plan->weight, N, K, Q);
         double prev = INFINITY;
         for (;;) {
-            if (2*Q > POISSON_Q_MAX) { alias = prev; break; }  // cannot afford to measure Q against 2Q
+            // Cannot afford to measure Q against 2Q: keep the values at Q/2, where alpha is larger.
+            if (2*Q > POISSON_Q_MAX) break;
 
             const double complex s_2Q = poisson_s0(plan->weight, N, K, 2*Q);
-            const double a = cabs(s_Q - s_2Q)/cabs(s_2Q);
-            // Accept Q once its aliasing is below tolerance -- or once doubling stops helping while
-            // the difference is already small, which means it has reached the rounding floor and the
-            // aliasing is gone. (Below about two standard deviations the difference saturates near
-            // one and also stops shrinking; the smallness test keeps that from being mistaken for
-            // convergence.)
-            const int floor_reached = (a < 1e-6) && !(a < 0.1*prev);
-            if (a <= POISSON_ALIAS_TOL || floor_reached) { alias = a; certified = 1; break; }
+            const double tau_2Q = cabs(s_2Q);
+            alias = cabs(s_Q - s_2Q)/tau_2Q;
+            c_Q = EXP(poisson_log_theta(mult, nu, g.log_z, 2*Q) - LOG(tau_2Q));
+            alpha_bar = c_Q < 1 ? (alias + c_Q)/(1 - c_Q) : INFINITY;
+
+            // The rounding floor: D(Q) is already small and doubling no longer changes its order of
+            // magnitude. If it grew instead, that is real aliasing the previous D(Q) could not see.
+            const int floor_reached = (c_Q < 1) && (alias < 1e-6) && !(alias < 0.1*prev) && (alias < 10*prev);
+            if (alpha_bar <= POISSON_ALIAS_TOL || floor_reached) { bounded = 1; break; }
 
             Q <<= 1;
             s_Q = s_2Q;
-            prev = a;
-            if (Q >= Q_exact) { alias = 0; certified = 1; break; }  // no total count can alias onto N
+            prev = alias;
+            if (Q >= Q_exact) { alias = c_Q = alpha_bar = 0; bounded = 1; break; }  // no total count can alias onto N
         }
     }
     plan->Q = Q;
     plan->alias_rel = alias;
+    plan->c_Q = c_Q;
+    plan->alpha_bar = alpha_bar;
 
     // Tables.
     int_t* rev = malloc((size_t)Q*sizeof(int_t));
@@ -266,9 +290,9 @@ static poisson_plan_t* build_poisson_plan(const multinomial* restrict mult, cons
     }
 
     if (verbose) {
-        Rprintf("\tpoisson plan: nu = %.6f, sd(total) = %.1f, Q = %lld, m=0 aliasing = %.1e\n",
-               (double)nu, sqrt((double)plan->var), (long long)Q, alias);
-        if (!certified) Rprintf("\tpoisson plan: WARNING, Q capped at %lld before aliasing was certified\n", (long long)Q);
+        Rprintf("\tpoisson plan: nu = %.6f, sd(total) = %.1f, Q = %lld\n", (double)nu, sqrt((double)plan->var), (long long)Q);
+        Rprintf("\tpoisson plan: m=0 aliasing in [%.1e, %.1e], c(Q) = %.1e\n", alias, alpha_bar, c_Q);
+        if (!bounded) Rprintf("\tpoisson plan: WARNING, Q capped at %lld before the aliasing bound was met\n", (long long)Q);
     }
     return plan;
 }

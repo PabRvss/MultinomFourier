@@ -16,6 +16,7 @@ typedef struct {
     real_t log_p0;
     real_t log_ties;  // log of the number of permutations of x0 tied with it (see fill_p0)
     real_t r0;
+    real_t s_min;  // exact minimum of S(x) - S(x0)
     real_t T;
     real_t W;
     real_t gamma;
@@ -42,7 +43,12 @@ typedef struct {
     int_t status;
     int_t method;
     int_t Q;
-    real_t DQ_relative;
+    real_t DQ_relative;   // D(Q): lower bound on the m = 0 aliasing
+    real_t c_Q;           // c(Q): Chernoff bound on the tails beyond 2Q, relative
+    real_t alpha_bar_Q;   // upper bound on the m = 0 aliasing
+
+    int_t at_minimum;     // 1: x0 attains the minimum of the statistic, pval is the atom at S0
+    int_t gamma_at_bound; // 1: the gamma search stopped at an end of its bracket
 } multinomial_result;
 
 // Format sign(x)*|x|*exp(log_scale) in decimal scientific notation, like printf's "%.*e", without
@@ -218,6 +224,7 @@ static void fill_interval(multinomial* mult, const options_t* options) {
 
     const real_t s_min = arr_min[N];
     const real_t s_max = arr_max[N];
+    mult->s_min = s_min;
     const real_t W_max = MAX(s_max, -s_min);
     const real_t W_eff = W_max/options->undersampling;
 
@@ -520,6 +527,7 @@ static void fill_gamma(multinomial* mult, multinomial_result* mult_res, const op
     // Reference magnitude for the terms of the series: any value of the right order of magnitude
     // works. The series is summed in units of exp(log_scale) and the result is assembled in logs.
     mult->log_scale = isfinite(final_eval) ? final_eval : 0;
+    mult_res->gamma_at_bound = ABS(mult->gamma) >= 2;
 
     if (mult_res->status == 0 && (isnan(gamma) || !isfinite(gamma))) {
         mult_res->status = 3; // Could not solve the optimization of gamma
@@ -534,6 +542,7 @@ static void fill_gamma(multinomial* mult, multinomial_result* mult_res, const op
                options->gamma_newton ? "saddlepoint obj" : "log MGF(-gamma)",
                final_eval, M_PI*mult->gamma/mult->T);
         Rprintf("\t%lld evaluations in %f seconds\n", (long long)eval_count, dt);
+        if (mult_res->gamma_at_bound) Rprintf("\tWARNING, gamma search stopped at the end of its bracket\n");
     }
 }
 
@@ -561,9 +570,46 @@ static void fill_mult1(multinomial* mult, multinomial_result* mult_res, const in
     else mult_res->S0 = -2*mult_res->S0;
 }
 
+// If x0 attains the minimum of the statistic there is no finite gamma*, and p = P(S = S0).
+// By concavity the minimum is only reached at vertices N*e_k, so the atom sums the tied ones.
+static int fill_at_minimum(multinomial* mult, multinomial_result* mult_res, const options_t* options) {
+    const int_t K = mult->K;
+    const int_t N = mult->N;
+    const real_t tol = exhaustive_tie_tolerance(mult);
+    if (!(mult->s_min >= -tol)) return 0;
+
+    mf_quad_t atom = 0;  // relative to p0
+    for (int_t k=0; k<K; k++) {
+        const cell_t* restrict row = &mult->matrix[k*(N+1)];
+        if (row[N].reward - row[0].reward - mult->r0 > tol) continue;
+        atom += expq((mf_quad_t)(row[N].log_prob + lgac[N] - mult->log_p0));
+    }
+    if (N == 0) atom = 1;  // a single point, not K vertices
+
+    mult->gamma = NAN;
+    mult_res->at_minimum = 1;
+    mult_res->log_pval = (double)(mult->log_p0 + (real_t)logq(atom));
+    mult_res->pval = (double)expq((mf_quad_t)mult_res->log_pval);
+    mult_res->converged = 1;
+    mult_res->terms = 0;
+    mult_res->eval_time = 0;
+    mult_res->err_rel_ext = 0;
+    mult_res->err_rel_est = 0;
+    mult_res->n_eff = NAN;
+    mult_res->nu_max_ratio = NAN;
+    mult_res->nu_at_max = -1;
+
+    if (options->verbose) {
+        Rprintf("observation attains the minimum of the statistic\n");
+        Rprintf("log p = %.10f\n", mult_res->log_pval);
+    }
+    return 1;
+}
+
 static void fill_mult2(multinomial* mult, multinomial_result* mult_res, const int_t* restrict x0, const options_t* options) {
     fill_interval_dispatch(mult, options);
     mult_res->W = mult->W;
+    if (fill_at_minimum(mult, mult_res, options)) return;
     fill_gamma(mult, mult_res, options);
     fill_cells(mult);
 }
